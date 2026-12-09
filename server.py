@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from datetime import datetime
 import websockets
 
@@ -20,6 +21,32 @@ async def send_user_list(room: str):
     )
     await broadcast(room, {"type": "users", "users": users, "room": room})
 
+async def send_dm(sender_ws, sender_name: str, target_name: str, text: str):
+    target_ws = None
+    for ws, info in CLIENTS.items():
+        if info["username"].lower() == target_name.lower():
+            target_ws = ws
+            break
+
+    if not target_ws:
+        await sender_ws.send(json.dumps({
+            "type": "system",
+            "text": f"User '{target_name}' is not online.",
+            "time": now()
+        }))
+        return
+
+    payload = json.dumps({
+        "type": "dm",
+        "from": sender_name,
+        "to": CLIENTS[target_ws]["username"],
+        "text": text,
+        "time": now()
+    })
+    await sender_ws.send(payload)
+    if target_ws != sender_ws:
+        await target_ws.send(payload)
+
 async def handler(websocket):
     CLIENTS[websocket] = {"username": "Anonymous", "room": "general"}
     try:
@@ -39,6 +66,18 @@ async def handler(websocket):
                 if not isinstance(username, str):
                     username = "Anonymous"
                 username = username.strip()[:20] or "Anonymous"
+                name_taken = any(
+                    other_ws != websocket
+                    and info["username"].lower() == username.lower()
+                    for other_ws, info in CLIENTS.items()
+                )
+                if name_taken:
+                    await websocket.send(json.dumps({
+                        "type": "system",
+                        "text": f"Username '{username}' is already in use.",
+                        "time": now()
+                    }))
+                    continue
                 CLIENTS[websocket]["username"] = username
                 await broadcast(room, {
                     "type": "system",
@@ -51,18 +90,32 @@ async def handler(websocket):
                 text = data.get("text", "")
                 if not isinstance(text, str):
                     continue
-                text = text.strip()
+                text = text.strip()[:2000]
                 if not text:
                     continue
 
                 if text.startswith("/join "):
                     new_room = text.split(" ", 1)[1].strip().lstrip("#").lower()
+                    new_room = re.sub(r"[^a-z0-9_-]", "-", new_room)[:30].strip("-")
                     if new_room and new_room != room:
                         CLIENTS[websocket]["room"] = new_room
                         await broadcast(room, {"type": "system", "text": f"{user} left #{room}", "time": now()})
                         await send_user_list(room)
                         await broadcast(new_room, {"type": "system", "text": f"{user} joined #{new_room}", "time": now()})
                         await send_user_list(new_room)
+
+                elif text.startswith("/dm"):
+                    parts = text.split(" ", 2)
+                    if len(parts) < 3 or not parts[2].strip():
+                        await websocket.send(json.dumps({
+                            "type": "system",
+                            "text": "Usage: /dm @username <message>",
+                            "time": now()
+                        }))
+                    else:
+                        target = parts[1].lstrip("@")
+                        await send_dm(websocket, user, target, parts[2].strip())
+
                 else:
                     await broadcast(room, {
                         "type": "chat",
