@@ -85,6 +85,7 @@ async def handler(websocket):
                     "time": now()
                 })
                 await send_user_list(room)
+                await broadcast(room, {"type": "request_keys"})
 
             elif msg_type == "chat":
                 text = data.get("text", "")
@@ -103,6 +104,7 @@ async def handler(websocket):
                         await send_user_list(room)
                         await broadcast(new_room, {"type": "system", "text": f"{user} joined #{new_room}", "time": now()})
                         await send_user_list(new_room)
+                        await broadcast(new_room, {"type": "request_keys"})
 
                 elif text.startswith("/dm"):
                     parts = text.split(" ", 2)
@@ -123,6 +125,16 @@ async def handler(websocket):
                         "text": text,
                         "time": now()
                     })
+
+            elif msg_type == "pubkey":
+                key = data.get("key")
+                if not isinstance(key, str) or not key.strip():
+                    continue
+                await broadcast(room, {
+                    "type": "pubkey",
+                    "user": user,
+                    "key": key
+                })
 
     except websockets.exceptions.ConnectionClosed:
         pass

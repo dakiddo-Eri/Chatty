@@ -61,15 +61,20 @@ python client.py yourname
 - [x] Direct messages (`/dm @user <message>`)
 - [ ] Persistent chat history
 - [ ] User authencation & password stuff (posible intergration with SupaDupaSecureVault)
-- [ ] End-to-end room encryption
+- [x] End-to-end room encryption
 - [ ] Make joining servers very easier
 
 ## Notes
 
-- When the server no longer respons, typing a message **WILL** crash your client in a no connection error.
-- **The program currently is not end-to-end encrypted, do not send over important stuff over this program until it actually supports encryption.**
+- When the server no longer responds, typing a message **WILL** crash your client in a no connection error.
+- A lock will appear on all your message indicating that it has been encrypted before it was sent to the server.
 - Your name can also NOT have any spaces
 - Don't do illegal shart on here, I am NOT responsible for anything illegal you do or anything related to it.
+
+## List of commands
+
+- `/theme cooltheme67` change your theme based on ze list
+- `/dm @user mesagemessagemessage` send a private message to whoever you want 
 
 ## Cool pics
 comming soon!
