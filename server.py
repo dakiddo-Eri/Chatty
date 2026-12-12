@@ -3,11 +3,47 @@ import json
 import re
 from datetime import datetime
 import websockets
+import sqlite3
+
+DB = sqlite3.connect("chatty.db")
+DB.execute("""
+    CREATE TABLE IF NOT EXISTS messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        room TEXT NOT NULL,
+        user TEXT NOT NULL,
+        text TEXT NOT NULL,
+        time TEXT NOT NULL
+    )
+""")
+DB.commit()
 
 CLIENTS = {}
+MAX_MESSAGE_LENGTH = 2000
+MAX_ENCRYPTED_MESSAGE_LENGTH = 16_384
 
 def now():
     return datetime.now().strftime("%H:%M")
+
+def save_message(room: str, user: str, text: str, timestamp:str):
+    DB.execute(
+        "INSERT INTO messages (room, user, text, time) VALUES (?, ?, ?, ?)",
+        (room, user, text, timestamp)
+    )
+    DB.commit()
+
+async def send_history(websocket, room: str, limit: int = 30):
+    cursor = DB.execute(
+        "SELECT user, text, time FROM messages WHERE room = ? ORDER BY id DESC LIMIT ?",
+        (room, limit)
+    )
+    rows = reversed(cursor.fetchall())
+    for user, text, timestamp in rows:
+        await websocket.send(json.dumps({
+            "type": "chat",
+            "user": user,
+            "text": text,
+            "time": timestamp
+        }))
 
 async def broadcast(room: str, payload: dict):
     message = json.dumps(payload)
@@ -62,6 +98,7 @@ async def handler(websocket):
             room = CLIENTS[websocket]["room"]
 
             if msg_type == "join":
+                await send_history(websocket, room)
                 username = data.get("username", "Anonymous")
                 if not isinstance(username, str):
                     username = "Anonymous"
@@ -91,7 +128,18 @@ async def handler(websocket):
                 text = data.get("text", "")
                 if not isinstance(text, str):
                     continue
-                text = text.strip()[:2000]
+                text = text.strip()
+                encrypted_dm = (
+                    text.startswith("/dm ")
+                    and len(text.split(" ", 2)) == 3
+                    and text.split(" ", 2)[2].startswith("E2EE:")
+                )
+                max_length = (
+                    MAX_ENCRYPTED_MESSAGE_LENGTH
+                    if text.startswith("E2EE:") or encrypted_dm
+                    else MAX_MESSAGE_LENGTH
+                )
+                text = text[:max_length]
                 if not text:
                     continue
 
@@ -100,6 +148,7 @@ async def handler(websocket):
                     new_room = re.sub(r"[^a-z0-9_-]", "-", new_room)[:30].strip("-")
                     if new_room and new_room != room:
                         CLIENTS[websocket]["room"] = new_room
+                        await send_history(websocket, new_room)
                         await broadcast(room, {"type": "system", "text": f"{user} left #{room}", "time": now()})
                         await send_user_list(room)
                         await broadcast(new_room, {"type": "system", "text": f"{user} joined #{new_room}", "time": now()})
@@ -119,6 +168,8 @@ async def handler(websocket):
                         await send_dm(websocket, user, target, parts[2].strip())
 
                 else:
+                    timestamp = now()
+                    save_message(room, user, text, timestamp)
                     await broadcast(room, {
                         "type": "chat",
                         "user": user,

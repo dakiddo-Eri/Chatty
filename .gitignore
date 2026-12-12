@@ -17,3 +17,6 @@ __pycache__/
 .DS_store
 .vscode/
 .idea/
+
+# cool keys
+keys/

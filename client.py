@@ -1,12 +1,11 @@
-import asyncio
 import json
 import hashlib
 import sys
 import websockets
 import base64
-from cryptography.fernet import Fernet
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from rich.markup import escape
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal
@@ -45,51 +44,29 @@ def get_user_color(username: str) -> str:
     idx = int(hashlib.md5(username.encode()).hexdigest(), 16) % len(USER_COLORS)
     return USER_COLORS[idx]
 
-def encrypt_for_peers(text: str, peer_keys: dict) -> str:
-    aes_key = Fernet.generate_key()
-    ciphertext = Fernet(aes_key).encrypt(text.encode()).decode()
+def drive_key(secret: str, salt: str = "chatty-e2ee-salt") -> Fernet:
+    kdf = PBKDF2HMAC(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=salt.encode(),
+        iterations=100_100,
+    )
+    key = base64.urlsafe_b64encode(kdf.derive(secret.encode()))
+    return Fernet(key)
 
-    locked_keys = {}
-    for user, pub_key in peer_keys.items():
-        enc_key = pub_key.encrypt(
-            aes_key,
-            padding.OAEP(
-                mgf=padding.MGF1(algorithm=hashes.SHA256()),
-                algorithm=hashes.SHA256(),
-                label=None
-            )
-        )
-        locked_keys[user] = base64.b64encode(enc_key).decode()
+def encrypt_msg(text: str, cipher: Fernet) -> str:
+    token = cipher.encrypt(text.encode()).decode()
+    return f"E2EE:{token}"
 
-    blob = json.dumps({"c": ciphertext, "k": locked_keys})
-    return "E2EE:" + base64.b64encode(blob.encode()).decode()
-
-def decrypt_from_peer(payload: str, my_username: str, private_key) -> str:
+def decrypt_msg(payload: str, cipher: Fernet) -> str:
     if not payload.startswith("E2EE:"):
-        return payload
+        return escape(payload)
     try:
-        blob = json.loads(base64.b64decode(payload[5:]).decode())
-        if my_username not in blob["k"]:
-            return "[dim #ff5555] :> Encrypted before you joined[/]"
-
-        enc_aes_key = base64.b64decode(blob["k"][my_username])
-        aes_key = private_key.decrypt(
-            enc_aes_key,
-            padding.OAEP(
-                mgf=padding.MGF1(algorithm=hashes.SHA256()),
-                algorithm=hashes.SHA256(),
-                label=None
-            )
-        )
-        plain = Fernet(aes_key).decrypt(blob["c"].encode()).decode()
+        plain = cipher.decrypt(payload[5:].encode()).decode()
         return f"[#50fa7b]🔒[/] {escape(plain)}"
-    except Exception:
-        return "[dim #ff5555]:< [Decryption failed][/]"
+    except (InvalidToken, UnicodeDecodeError):
+        return "[dim #ff5555]🔒 [Wrong passphrase or damaged message][/]"
 
-
-def make_cipher(passpharse: str) -> Fernet:
-    digest = hashlib.sha256(passpharse.encode()).digest()
-    return Fernet(base64.urlsafe_b64encode(digest))
 
 class ChattyApp(App):
     CSS = """
@@ -150,18 +127,12 @@ class ChattyApp(App):
         }
         """
 
-    def __init__(self, username: str, uri: str = "ws://localhost:8765"):
+    def __init__(self, username: str, secret: str, uri: str = "ws://localhost:8765"):
         super().__init__()
         self.username = username
         self.uri = uri
         self.ws = None
-        self.private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        self.public_pem = self.private_key.public_key().public_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PublicFormat.SubjectPublicKeyInfo
-        ).decode()
-        self.peer_keys = {username: self.private_key.public_key()}
-        self.room_users = {username}
+        self.cipher = drive_key(secret)
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock = True)
@@ -211,6 +182,19 @@ class ChattyApp(App):
 
         log.write(f"[bold #50fa7b]* Theme switched to `{theme_name}`[/]")
 
+    def show_help(self) -> None:
+        self.query_one("#chat-log", RichLog).write(
+            "\n[bold #bd93f9] Chatty Commands & Shortcuts [/]\n"
+            "[#6272a4]---------------------------------------[/]\n"
+            "[bold #50fa7b]/join <room>[/]         Switch or create a chat room\n"
+            "[bold #ff79c6]/dm @user <msg>[/]      Send a direct message to a user\n"
+            "[bold #8be9fd]/theme <name>[/]        Switch UI theme (cyberpunk, matrix, sunset, ocean)\n"
+            "[bold #ffb86c]/clear[/]               Clear your local chat screen\n"
+            "[bold #f1fa8c]/help[/]                Show this help menu\n"
+            "[bold #ff5555]Ctrl + Q / Ctrl + C[/]  Quit Chatty\n"
+            "[#6272a4]---------------------------------------[/]\n"
+        )
+
 
     async def connect_to_server(self) -> None:
         log = self.query_one("#chat-log", RichLog)
@@ -218,7 +202,6 @@ class ChattyApp(App):
             async with websockets.connect(self.uri) as ws:
                 self.ws = ws
                 await ws.send(json.dumps({"type": "join", "username": self.username}))
-                await ws.send(json.dumps({"type": "pubkey", "key": self.public_pem}))
                 async for raw in ws:
                     try:
                         data = json.loads(raw)
@@ -236,10 +219,7 @@ class ChattyApp(App):
                             continue
                         sender = escape(sender_value)
                         color = get_user_color(sender)
-                        if text_value.startswith("E2EE:"):
-                            text = decrypt_from_peer(text_value, self.username, self.private_key)
-                        else:
-                            text = escape(text_value)
+                        text = decrypt_msg(text_value, self.cipher)
 
                         safe_username = escape(str(self.username))
                         if f"@{safe_username}" in text:
@@ -258,10 +238,7 @@ class ChattyApp(App):
                         dm_from = escape(str(data.get("from", "Unknown")))
                         dm_to = escape(str(data.get("to", "Unknown")))
                         dm_text_value = str(data.get("text", ""))
-                        if dm_text_value.startswith("E2EE:"):
-                            dm_text = decrypt_from_peer(dm_text_value, self.username, self.private_key)
-                        else:
-                            dm_text = escape(dm_text_value)
+                        dm_text = decrypt_msg(dm_text_value, self.cipher)
                         log.write(
                             f"[#6272a4]{escape(str(data.get('time', '--:--')))}[/]"
                             f"[bold #13111c on #ff79c6] DM [/]"
@@ -291,10 +268,6 @@ class ChattyApp(App):
                             u_color = get_user_color(u)
                             you_tag = " [dim #f1fa8c](you)[/]" if u == self.username else ""
                             colored_users.append(f"[bold {u_color}]• {escape(str(u))}[/]{you_tag}")
-                        self.room_users = set(users) | {self.username}
-                        for stale_user in set(self.peer_keys) - self.room_users:
-                            if stale_user != self.username:
-                                del self.peer_keys[stale_user]
                         user_list = "\n".join(colored_users)
                         sidebar.update(
                             f"[bold #50fa7b]#{escape(room[:30])}[/]\n"
@@ -302,19 +275,6 @@ class ChattyApp(App):
                             f"[bold #ff79c6]ONLINE ({len(colored_users)}):[/]\n"
                             f"{user_list}"
                         )
-
-                    elif msg_type == "request_keys":
-                        await ws.send(json.dumps({"type": "pubkey", "key": self.public_pem}))
-
-                    elif msg_type == "pubkey":
-                        who = data.get("user")
-                        pem = data.get("key")
-                        if not isinstance(who, str) or not isinstance(pem, str):
-                            continue
-                        try:
-                            self.peer_keys[who] = serialization.load_pem_public_key(pem.encode())
-                        except Exception:
-                            log.write(f"[bold #ff5555]* Invalid public key from {escape(who)}[/]")
 
         except websockets.exceptions.ConnectionClosed as e:
             log.write(f"[bold #ff5555]x Disconnected from Chatty server: {e}[/]")
@@ -326,7 +286,10 @@ class ChattyApp(App):
     async def on_input_submitted(self, event: Input.Submitted) -> None:
         text = event.value.strip()
         event.input.value = ""
-        if text.startswith("/theme"):
+        if not text:
+            return
+
+        if text == "/theme" or text.startswith("/theme "):
             parts = text.split(" ", 1)
             choice = parts[1].strip().lower() if len(parts) > 1 else ""
             if choice:
@@ -338,51 +301,60 @@ class ChattyApp(App):
                 )
             return
 
-        if not text or not self.ws:
-            if not self.ws:
-                log = self.query_one("#chat-log", RichLog)
-                log.write("[bold #ff5555]* Not connected to the Chatty server[/]")
+        if text == "/help":
+            self.show_help()
             return
 
-        if text.startswith("/dm "):
-            parts = text.split(" ", 2)
-            if len(parts) != 3 or not parts[2].strip():
-                log = self.query_one("#chat-log", RichLog)
-                log.write("[bold #ffb86c]* Usage: /dm @username <message>[/]")
-                return
-            target = parts[1].lstrip("@")
-            matched = next(
-                (u for u in self.peer_keys if u.lower() == target.lower()),
-                None
-            )
-            if not matched:
-                log = self.query_one("#chat-log", RichLog)
-                log.write(f"[bold #ff5555]* No encryption key found for {escape(target)}[/]")
-                return
-            recipients = {
-                u: key for u, key in self.peer_keys.items()
-                if u in (self.username, matched)
-            }
-            encrypted_dm = encrypt_for_peers(parts[2].strip(), recipients)
-            text = f"/dm {parts[1]} {encrypted_dm}"
+        if text == "/clear":
+            self.query_one("#chat-log", RichLog).clear()
+            return
 
-        elif not text.startswith("/"):
-            recipients = {
-                u: key for u, key in self.peer_keys.items()
-                if u in self.room_users
-            }
-            if recipients:
-                text = encrypt_for_peers(text, recipients)
+        if len(text) > 2000:
+            self.query_one("#chat-log", RichLog).write(
+                "[bold #ffb86c]* Messages are limited to 2000 characters[/]"
+            )
+            return
+
+        if not self.ws:
+            self.query_one("#chat-log", RichLog).write(
+                "[bold #ff5555]* Not connected to the Chatty server[/]"
+            )
+            return
+
+        if text == "/join" or text.startswith("/join "):
+            if not text.partition(" ")[2].strip():
+                self.query_one("#chat-log", RichLog).write(
+                    "[bold #ffb86c]* Usage: /join <room>[/]"
+                )
+                return
+            outgoing_text = text
+        elif text == "/dm" or text.startswith("/dm "):
+            parts = text.split(" ", 2)
+            if len(parts) != 3 or not parts[1].lstrip("@").strip() or not parts[2].strip():
+                self.query_one("#chat-log", RichLog).write(
+                    "[bold #ffb86c]* Usage: /dm @username <message>[/]"
+                )
+                return
+            encrypted_dm = encrypt_msg(parts[2].strip(), self.cipher)
+            outgoing_text = f"/dm {parts[1]} {encrypted_dm}"
+        elif text.startswith("/"):
+            self.query_one("#chat-log", RichLog).write(
+                "[bold #ffb86c]* Unknown command. Type /help for commands[/]"
+            )
+            return
+        else:
+            outgoing_text = encrypt_msg(text, self.cipher)
 
         try:
-            await self.ws.send(json.dumps({"type": "chat", "text": text}))
+            await self.ws.send(json.dumps({"type": "chat", "text": outgoing_text}))
         except websockets.exceptions.ConnectionClosed as e:
             self.ws = None
-            log = self.query_one("#chat-log", RichLog)
-            log.write(f"[bold #ff5555]x Could not send message: {e}[/]")
+            self.query_one("#chat-log", RichLog).write(
+                f"[bold #ff5555]x Could not send message: {e}[/]"
+            )
 
 
 if __name__ == "__main__":
     name = sys.argv[1] if len(sys.argv) > 1 else input("Enter your Chatty username: ")
-    app = ChattyApp(username=name)
-    app.run()
+    secret = sys.argv[2] if len(sys.argv) > 2 else input("Enter your shared chat passphrase: ")
+    ChattyApp(username=name, secret=secret).run()

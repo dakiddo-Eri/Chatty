@@ -51,7 +51,7 @@ Open a new terminal window, activate your `venv`, and run:
 ```bash
 python client.py yourname
 ```
-(You are not required to put your name when running the command, you can input it later when starting the client.)
+If omitted, the client asks for your username. It also asks for a shared chat passphrase; everyone in the conversation must use the same passphrase to read encrypted messages.
 
 ## Cool Roadmap
 
@@ -59,14 +59,14 @@ python client.py yourname
 - [x] Colorful stuff
 - [x] Multi-room switching (`/join`)
 - [x] Direct messages (`/dm @user <message>`)
-- [ ] Persistent chat history
+- [x] Persistent chat history
 - [ ] User authencation & password stuff (posible intergration with SupaDupaSecureVault)
 - [x] End-to-end room encryption
 - [ ] Make joining servers very easier
 
 ## Notes
 
-- When the server no longer responds, typing a message **WILL** crash your client in a no connection error.
+- If the server disconnects, Chatty reports that messages cannot be delivered; restart the client to reconnect.
 - A lock will appear on all your message indicating that it has been encrypted before it was sent to the server.
 - Your name can also NOT have any spaces
 - Don't do illegal shart on here, I am NOT responsible for anything illegal you do or anything related to it.
