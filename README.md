@@ -55,12 +55,16 @@ If omitted, the client asks for your username. It also asks for a shared chat pa
 
 ## Cool Roadmap
 
+[x] - Fulfilled
+[-] - Partially fullfilled
+[ ] - Not fulfilled
+
 - [x] Core WebSocket broadcast server
 - [x] Colorful stuff
 - [x] Multi-room switching (`/join`)
 - [x] Direct messages (`/dm @user <message>`)
 - [x] Persistent chat history
-- [ ] User authencation & password stuff (posible intergration with SupaDupaSecureVault)
+- [-] User authencation & password stuff (posible intergration with SupaDupaSecureVault)
 - [x] End-to-end room encryption
 - [ ] Make joining servers very easier
 

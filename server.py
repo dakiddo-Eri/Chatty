@@ -5,7 +5,16 @@ from datetime import datetime
 import websockets
 import sqlite3
 
+
 DB = sqlite3.connect("chatty.db")
+DB.execute("""
+    CREATE TABLE IF NOT EXISTS users (
+        username TEXT PRIMARY KEY,
+        auth_hash TEXT NOT NULL,
+        public_key TEXT NOT NULL,
+        encrypted_private_key TEXT NOT NULL
+    )
+""")
 DB.execute("""
     CREATE TABLE IF NOT EXISTS messages (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -98,31 +107,52 @@ async def handler(websocket):
             room = CLIENTS[websocket]["room"]
 
             if msg_type == "join":
-                await send_history(websocket, room)
-                username = data.get("username", "Anonymous")
-                if not isinstance(username, str):
-                    username = "Anonymous"
-                username = username.strip()[:20] or "Anonymous"
-                name_taken = any(
-                    other_ws != websocket
-                    and info["username"].lower() == username.lower()
-                    for other_ws, info in CLIENTS.items()
-                )
-                if name_taken:
-                    await websocket.send(json.dumps({
-                        "type": "system",
-                        "text": f"Username '{username}' is already in use.",
-                        "time": now()
-                    }))
-                    continue
+                username = data.get("username", "").strip()[:20]
+                auth_hash = data.get("auth_hash", "")
+                if not username or not auth_hash:
+                    await websocket.close()
+                    return
+
+                row = DB.execute(
+                    "SELECT auth_hash, public_key, encrypted_private_key FROM users WHERE LOWER(username) = LOWER(?)",
+                    (username,)
+                ).fetchone()
+
+                if row is None: #new user registration yaya! :)
+                    pub_key = data.get("public_key", "")
+                    enc_priv = data.get("encrypted_private_key", "")
+                    DB.execute(
+                        "INSERT INTO users (username, auth_hash, public_key, encrypted_private_key) VALUES (?, ?, ?, ?)",
+                        (username, auth_hash, pub_key, enc_priv)
+                    )
+                    DB.commit()
+                else: 
+                    stored_hash, pub_key, enc_priv = row
+                    if auth_hash != stored_hash:
+                        await websocket.send(json.dumps({
+                            "type": "auth_error",
+                            "text": "Wrong password for this username!"
+                        }))
+                        await websocket.close()
+                        return
+
                 CLIENTS[websocket]["username"] = username
+
+                all_keys = dict(DB.execute("SELECT username, public_key FROM users").fetchall())
+                await websocket.send(json.dumps({
+                    "type": "vault",
+                    "encrypted_private_key": enc_priv,
+                    "peer_keys": all_keys
+                }))
+
+                await send_history(websocket, room)
                 await broadcast(room, {
                     "type": "system",
                     "text": f"{username} joined #{room}",
                     "time": now()
                 })
                 await send_user_list(room)
-                await broadcast(room, {"type": "request_keys"})
+                await broadcast(room, {"type": "new_peer", "user": username, "key": pub_key})
 
             elif msg_type == "chat":
                 text = data.get("text", "")

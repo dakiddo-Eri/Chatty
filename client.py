@@ -3,9 +3,11 @@ import hashlib
 import sys
 import websockets
 import base64
+import getpass
 from cryptography.fernet import Fernet, InvalidToken
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from rich.markup import escape
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal
@@ -39,6 +41,69 @@ THEMES = {
         "sidebar": "#2dd4bf", "chat": "#60a5fa", "input": "#a78bfa",
     },
 }
+
+def password_to_fernet(password: str, username: str) -> Fernet:
+    salt = f"chatty-vault-{username.lower()}".encode()
+    key = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 100_000)
+    return Fernet(base64.urlsafe_b64encode(key))
+
+def generate_encrypted_keypair(username: str, password: str):
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    priv_pem = private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption()
+    )
+    pub_pem = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo
+    ).decode()
+
+    vault_cipher = password_to_fernet(password, username)
+    encrypted_priv = vault_cipher.encrypt(priv_pem).decode()
+    return pub_pem, encrypted_priv
+
+def encrypt_for_peers(text: str, peer_keys: dict) -> str:
+    aes_key = Fernet.generate_key()
+    ciphertext = Fernet(aes_key).encrypt(text.encode()).decode()
+
+    locked_keys = {}
+    for user, pub_key in peer_keys.items():
+        enc_key = pub_key.encrypt(
+            aes_key,
+            padding.OAEP(
+                mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                algorithm=hashes.SHA256(),
+                label=None
+            )
+        )
+        locked_keys[user] = base64.b64encode(enc_key).decode()
+
+    blob = json.dumps({"c": ciphertext, "k": locked_keys})
+    return "E2EE:" + base64.b64encode(blob.encode()).decode()
+
+def decrypt_from_peer(payload: str, my_username: str, private_key) -> str:
+    if not payload.startswith("E2EE:") or not private_key:
+        return payload
+    try:
+        blob = json.loads(base64.b64decode(payload[5:]).decode())
+        matched_key = next((v for k, v in blob["k"].items() if k.lower() == my_username.lower()), None)
+        if not matched_key:
+            return "[dim #ff5555]🔒 [Not encrypted for your account][/]"
+
+        aes_key = private_key.decrypt(
+            base64.b64decode(matched_key),
+            padding.OAEP(
+                mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                algorithm=hashes.SHA256(),
+                label=None
+            )
+        )
+        plain = Fernet(aes_key).decrypt(blob["c"].encode()).decode()
+        return f"[#50fa7b]🔒[/] {escape(plain)}"
+
+    except Exception:
+        return "[dim #ff5555]🔒 [Decrypted failed][/]"
 
 def get_user_color(username: str) -> str:
     idx = int(hashlib.md5(username.encode()).hexdigest(), 16) % len(USER_COLORS)
@@ -130,6 +195,11 @@ class ChattyApp(App):
     def __init__(self, username: str, secret: str, uri: str = "ws://localhost:8765"):
         super().__init__()
         self.username = username
+        self.password = secret
+        self.auth_hash = hashlib.sha256(f"auth:{username.lower()}:{secret}".encode()).hexdigest()
+        self.password_key = None
+        self.peer_keys = {}
+        self.private_key = None
         self.uri = uri
         self.ws = None
         self.cipher = drive_key(secret)
@@ -201,7 +271,14 @@ class ChattyApp(App):
         try:
             async with websockets.connect(self.uri) as ws:
                 self.ws = ws
-                await ws.send(json.dumps({"type": "join", "username": self.username}))
+                pub_pem, enc_priv = generate_encrypted_keypair(self.username, self.password)
+                await ws.send(json.dumps({
+                    "type": "join",
+                    "username": self.username,
+                    "auth_hash": self.auth_hash,
+                    "public_key": pub_pem,
+                    "encrypted_private_key": enc_priv
+                }))
                 async for raw in ws:
                     try:
                         data = json.loads(raw)
@@ -212,7 +289,37 @@ class ChattyApp(App):
                         continue
                     msg_type = data.get("type")
 
-                    if msg_type == "chat":
+                    if msg_type == "auth_error":
+                        log.write(f"[bold #ff5555]x {escape(str(data.get('text', 'Authentication failed')))}[/]")
+                        return
+
+                    elif msg_type == "vault":
+                        vault_cipher = password_to_fernet(self.password, self.username)
+                        try:
+                            priv_pem = vault_cipher.decrypt(data["encrypted_private_key"].encode())
+                            self.private_key = serialization.load_pem_private_key(priv_pem, password=None)
+                        except (KeyError, InvalidToken, ValueError, TypeError) as e:
+                            log.write(f"[bold #ff5555]x Could not unlock your private key: {escape(str(e))}[/]")
+                            return
+                        peer_keys = data.get("peer_keys")
+                        if isinstance(peer_keys, dict):
+                            for u, pem in peer_keys.items():
+                                if isinstance(u, str) and isinstance(pem, str):
+                                    try:
+                                        self.peer_keys[u] = serialization.load_pem_public_key(pem.encode())
+                                    except ValueError:
+                                        continue
+
+                    elif msg_type == "new_peer":
+                        user = data.get("user")
+                        key = data.get("key")
+                        if isinstance(user, str) and isinstance(key, str):
+                            try:
+                                self.peer_keys[user] = serialization.load_pem_public_key(key.encode())
+                            except ValueError:
+                                continue
+
+                    elif msg_type == "chat":
                         sender_value = data.get("user")
                         text_value = data.get("text")
                         if not isinstance(sender_value, str) or not isinstance(text_value, str):
@@ -356,5 +463,5 @@ class ChattyApp(App):
 
 if __name__ == "__main__":
     name = sys.argv[1] if len(sys.argv) > 1 else input("Enter your Chatty username: ")
-    secret = sys.argv[2] if len(sys.argv) > 2 else input("Enter your shared chat passphrase: ")
-    ChattyApp(username=name, secret=secret).run()
+    pw = sys.argv[2] if len(sys.argv) > 2 else getpass.getpass("Password for the username(or setup if this is your first time): ")
+    ChattyApp(username=name, secret=pw).run()
