@@ -76,6 +76,7 @@ If omitted, the client asks for your username and account password. Room message
 - A lock will appear on all your message indicating that it has been encrypted before it was sent to the server.
 - Your name can also NOT have any spaces
 - Don't do illegal shart on here, I am NOT responsible for anything illegal you do or anything related to it.
+- **AI WAS USED FOR DEBUGGING AND THE .yml GITHUB ACTIONS FILES**
 
 ## List of commands
 
@@ -85,4 +86,8 @@ If omitted, the client asks for your username and account password. Room message
 - `/join` join rooms / create rooms if no exist
 
 ## Cool pics
-comming soon!
+
+![alt text](<Screenshot 2026-12-13 203550.png>)
+
+![alt text](<Screenshot 2026-12-13 085805.png>)
+
