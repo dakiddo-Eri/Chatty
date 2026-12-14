@@ -48,26 +48,26 @@ jobs:
       - name: Build Windows binaries
         if: runner.os == 'Windows'
         run: |
-          pyinstaller --onefile --clean --name="SupaDupaPassGen-Client-Windows" client.py
-          pyinstaller --onefile --clean --name="SupaDupaPassGen-Server-Windows" server.py
+          pyinstaller --onefile --clean --name="Chatty-Client-Windows" client.py
+          pyinstaller --onefile --clean --name="Chatty-Server-Windows" server.py
 
       - name: Build & Package Linux binaries
         if: runner.os == 'Linux'
         run: |
-          pyinstaller --onefile --clean --name="SupaDupaPassGen-Client-Linux" client.py
-          pyinstaller --onefile --clean --name="SupaDupaPassGen-Server-Linux" server.py
+          pyinstaller --onefile --clean --name="Chatty-Client-Linux" client.py
+          pyinstaller --onefile --clean --name="Chatty-Server-Linux" server.py
           cd dist
-          tar -czvf SupaDupaPassGen-Client-Linux.tar.gz SupaDupaPassGen-Client-Linux
-          tar -czvf SupaDupaPassGen-Server-Linux.tar.gz SupaDupaPassGen-Server-Linux
+          tar -czvf Chatty-Client-Linux.tar.gz Chatty-Client-Linux
+          tar -czvf Chatty-Server-Linux.tar.gz Chatty-Server-Linux
 
       - name: Build & Package macOS binaries
         if: runner.os == 'macOS'
         run: |
-          pyinstaller --onefile --clean --name="SupaDupaPassGen-Client.command" client.py
-          pyinstaller --onefile --clean --name="SupaDupaPassGen-Server.command" server.py
+          pyinstaller --onefile --clean --name="Chatty-Client.command" client.py
+          pyinstaller --onefile --clean --name="Chatty-Server.command" server.py
           cd dist
-          zip SupaDupaPassGen-Client-macOS.zip SupaDupaPassGen-Client.command
-          zip SupaDupaPassGen-Server-macOS.zip SupaDupaPassGen-Server.command
+          zip Chatty-Client-macOS.zip Chatty-Client.command
+          zip Chatty-Server-macOS.zip Chatty-Server.command
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
