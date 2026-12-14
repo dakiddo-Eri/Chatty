@@ -93,7 +93,7 @@ async def send_dm(sender_ws, sender_name: str, target_name: str, text: str):
         await target_ws.send(payload)
 
 async def handler(websocket):
-    CLIENTS[websocket] = {"username": "Anonymous", "room": "general"}
+    CLIENTS[websocket] = {"username": "Anonymous", "room": "general", "authenticated": False}
     try:
         async for raw in websocket:
             try:
@@ -106,10 +106,33 @@ async def handler(websocket):
             user = CLIENTS[websocket]["username"]
             room = CLIENTS[websocket]["room"]
 
+            if msg_type != "join" and not CLIENTS[websocket]["authenticated"]:
+                await websocket.close()
+                return
+
             if msg_type == "join":
-                username = data.get("username", "").strip()[:20]
+                if CLIENTS[websocket]["authenticated"]:
+                    await websocket.close()
+                    return
+                username_value = data.get("username", "")
                 auth_hash = data.get("auth_hash", "")
+                pub_key = data.get("public_key", "")
+                enc_priv = data.get("encrypted_private_key", "")
+                if not isinstance(username_value, str) or not isinstance(auth_hash, str):
+                    await websocket.close()
+                    return
+                username = username_value.strip()[:20]
                 if not username or not auth_hash:
+                    await websocket.close()
+                    return
+                if any(char.isspace() for char in username):
+                    await websocket.send(json.dumps({
+                        "type": "auth_error",
+                        "text": "Usernames cannot contain spaces."
+                    }))
+                    await websocket.close()
+                    return
+                if not isinstance(pub_key, str) or not pub_key.strip() or not isinstance(enc_priv, str) or not enc_priv.strip():
                     await websocket.close()
                     return
 
@@ -119,8 +142,6 @@ async def handler(websocket):
                 ).fetchone()
 
                 if row is None: #new user registration yaya! :)
-                    pub_key = data.get("public_key", "")
-                    enc_priv = data.get("encrypted_private_key", "")
                     DB.execute(
                         "INSERT INTO users (username, auth_hash, public_key, encrypted_private_key) VALUES (?, ?, ?, ?)",
                         (username, auth_hash, pub_key, enc_priv)
@@ -137,6 +158,7 @@ async def handler(websocket):
                         return
 
                 CLIENTS[websocket]["username"] = username
+                CLIENTS[websocket]["authenticated"] = True
 
                 all_keys = dict(DB.execute("SELECT username, public_key FROM users").fetchall())
                 await websocket.send(json.dumps({
@@ -155,6 +177,9 @@ async def handler(websocket):
                 await broadcast(room, {"type": "new_peer", "user": username, "key": pub_key})
 
             elif msg_type == "chat":
+                if not CLIENTS[websocket]["authenticated"]:
+                    await websocket.close()
+                    return
                 text = data.get("text", "")
                 if not isinstance(text, str):
                     continue
@@ -216,6 +241,26 @@ async def handler(websocket):
                     "user": user,
                     "key": key
                 })
+
+            elif msg_type == "change_password":
+                new_hash = data.get("new_auth_hash", "")
+                new_enc_priv = data.get("new_encrypted_private_key", "")
+                if (
+                    isinstance(new_hash, str)
+                    and isinstance(new_enc_priv, str)
+                    and new_hash
+                    and new_enc_priv
+                ):
+                    DB.execute(
+                        "UPDATE users SET auth_hash = ?, encrypted_private_key = ? WHERE LOWER(username) = LOWER(?)",
+                        (new_hash, new_enc_priv, user)
+                    )
+                    DB.commit()
+                    await websocket.send(json.dumps({
+                        "type": "system",
+                        "text": "Password updated! :3",
+                        "time": now()
+                    }))
 
     except websockets.exceptions.ConnectionClosed:
         pass

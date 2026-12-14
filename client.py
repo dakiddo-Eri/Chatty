@@ -23,6 +23,8 @@ USER_COLORS = [
     "#f1fa8c",
 ]
 
+CHAT_ROOM_SECRET = "chatty-shared-room-key-v1"
+
 THEMES = {
     "cyberpunk":{
         "bg": "#13111c", "panel": "#1a1626", "header": "#bd93f9",
@@ -197,12 +199,11 @@ class ChattyApp(App):
         self.username = username
         self.password = secret
         self.auth_hash = hashlib.sha256(f"auth:{username.lower()}:{secret}".encode()).hexdigest()
-        self.password_key = None
         self.peer_keys = {}
         self.private_key = None
         self.uri = uri
         self.ws = None
-        self.cipher = drive_key(secret)
+        self.cipher = drive_key(CHAT_ROOM_SECRET)
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock = True)
@@ -258,6 +259,7 @@ class ChattyApp(App):
             "[#6272a4]---------------------------------------[/]\n"
             "[bold #50fa7b]/join <room>[/]         Switch or create a chat room\n"
             "[bold #ff79c6]/dm @user <msg>[/]      Send a direct message to a user\n"
+            "[bold #8be9fd]/invite[/]               Show this server's shareable invite code\n"
             "[bold #8be9fd]/theme <name>[/]        Switch UI theme (cyberpunk, matrix, sunset, ocean)\n"
             "[bold #ffb86c]/clear[/]               Clear your local chat screen\n"
             "[bold #f1fa8c]/help[/]                Show this help menu\n"
@@ -325,7 +327,7 @@ class ChattyApp(App):
                         if not isinstance(sender_value, str) or not isinstance(text_value, str):
                             continue
                         sender = escape(sender_value)
-                        color = get_user_color(sender)
+                        color = get_user_color(sender_value)
                         text = decrypt_msg(text_value, self.cipher)
 
                         safe_username = escape(str(self.username))
@@ -394,6 +396,44 @@ class ChattyApp(App):
         text = event.value.strip()
         event.input.value = ""
         if not text:
+            return
+
+        if text == "/invite":
+            code = "chatty://" + base64.b64encode(self.uri.encode()).decode()
+            self.query_one("#chat-log", RichLog).write(
+                f"[bold #50fa7b]Share this invite code:[/] [bold #f1fa8c]{code}[/]"
+            )
+            return
+
+        if text == "/password-change-skibidi67" or text.startswith("/password-change-skibidi67 "):
+            parts = text.split(" ", 1)
+            log = self.query_one("#chat-log", RichLog)
+            if len(parts) < 2 or not parts[1].strip():
+                log.write("[bold #ffb86c]* Usage: /password-change-skibidi67 <new password>[/]")
+                return
+
+            if not self.private_key or not self.ws:
+                log.write("[bold #ff5555] Cannot change password right now.[/]")
+                return
+
+            new_pw = parts[1].strip() #regnerates key
+            priv_pem = self.private_key.private_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PrivateFormat.PKCS8,
+                encryption_algorithm=serialization.NoEncryption()
+            )
+            new_vault_cipher = password_to_fernet(new_pw, self.username)
+            new_enc_priv = new_vault_cipher.encrypt(priv_pem).decode()
+            new_auth_hash = hashlib.sha256(f"auth:{self.username.lower()}:{new_pw}".encode()).hexdigest()
+
+            self.password = new_pw
+            self.auth_hash = new_auth_hash
+
+            await self.ws.send(json.dumps({
+                "type": "change_password",
+                "new_auth_hash": new_auth_hash,
+                "new_encrypted_private_key": new_enc_priv
+            }))
             return
 
         if text == "/theme" or text.startswith("/theme "):

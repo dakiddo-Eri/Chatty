@@ -51,13 +51,13 @@ Open a new terminal window, activate your `venv`, and run:
 ```bash
 python client.py yourname
 ```
-If omitted, the client asks for your username. It also asks for a shared chat passphrase; everyone in the conversation must use the same passphrase to read encrypted messages.
+If omitted, the client asks for your username and account password. Room messages use a shared Chatty room key, so users with different account passwords can still read messages in the same room.
 
 ## Cool Roadmap
 
-[x] - Fulfilled
-[-] - Partially fullfilled
-[ ] - Not fulfilled
+- [x] - Fulfilled
+- [-] - Partially fullfilled
+- [ ] - Not fulfilled
 
 - [x] Core WebSocket broadcast server
 - [x] Colorful stuff
@@ -67,6 +67,8 @@ If omitted, the client asks for your username. It also asks for a shared chat pa
 - [-] User authencation & password stuff (posible intergration with SupaDupaSecureVault)
 - [x] End-to-end room encryption
 - [ ] Make joining servers very easier
+- [x] Change yo password (`/password-change-skibidi67 coolpassword1234`)
+- [ ] Cache user login or smthing
 
 ## Notes
 
@@ -79,6 +81,8 @@ If omitted, the client asks for your username. It also asks for a shared chat pa
 
 - `/theme cooltheme67` change your theme based on ze list
 - `/dm @user mesagemessagemessage` send a private message to whoever you want 
+- `/password-change-skibidi67 coolpassword1234` change yo password
+- `/join` join rooms / create rooms if no exist
 
 ## Cool pics
 comming soon!
