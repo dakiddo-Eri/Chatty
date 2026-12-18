@@ -1,17 +1,16 @@
 import json
 import hashlib
-import sys
 import websockets
 import base64
-import getpass
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from rich.markup import escape
 from textual.app import App, ComposeResult
-from textual.containers import Horizontal
-from textual.widgets import Footer, Header, Input, RichLog, Static
+from textual.containers import Horizontal, Vertical
+from textual.screen import ModalScreen
+from textual.widgets import Button, Footer, Header, Input, Label, RichLog, Static
 
 USER_COLORS = [
     "#ff5555", 
@@ -135,6 +134,101 @@ def decrypt_msg(payload: str, cipher: Fernet) -> str:
         return "[dim #ff5555]🔒 [Wrong passphrase or damaged message][/]"
 
 
+class LoginScreen(ModalScreen):
+    CSS = """
+    LoginScreen {
+        align: center middle;
+        background: #13111c 85%;
+    }
+    #login-box {
+        width: 48;
+        height: auto;
+        background: #1a1626;
+        border: heavy #bd93f9;
+        border-title-color: #bd93f9;
+        border-title-style: bold;
+        padding: 1 2;
+    }
+    #login-box Label {
+        margin-top: 1;
+        color: #8be9fd;
+        text-style: bold;
+    }
+    #login-box Input {
+        background: #211d30;
+        color: #f8f8f2;
+        border: tall #ff79c7;
+    }
+    #login-box Input:focus {
+        border: tall #50fa7b;
+    }
+    #login-btn {
+        margin-top: 2;
+        width: 100%;
+        background: #50fa7b;
+        color: #13111c;
+        text-style: bold;
+    }
+    """
+
+    def compose(self) -> ComposeResult:
+        box = Vertical(id="login-box")
+        box.border_title = "Chatty Login / Signup"
+        with box:
+            yield Label("Server Adress or chatty:// Invite Code")
+            yield Input(value="ws://localhost:8765", placeholder="ws://localhost:8765 or chatty://...", id="login-server")
+            yield Label("Username")
+            yield Input(placeholder="Enter username...", id="login-user")
+            yield Label("Password (auto-creates account if new)")
+            yield Input(placeholder="Enter yo password...", password=True, id="login-pass")
+            yield Button("Connect & Unlock", id="login-btn")
+
+    def on_mount(self)-> None:
+        self.query_one("#login-user", Input).focus()
+
+    def parse_server_input(self, raw: str) -> str:
+        raw = raw.strip()
+        if raw.startswith("chatty://"):
+            try:
+                raw = base64.b64decode(raw[9:].encode()).decode()
+            except Exception:
+                return ""
+
+        if raw and not raw.startswith(("ws://", "wss://")):
+            if "trycloudflare.com" in raw or "ngrok" in raw:
+                raw = f"wss://{raw}"
+            else:
+                raw = f"ws://{raw}"
+        return raw
+
+    def submit_credentials(self) -> None:
+        server = self.parse_server_input(self.query_one("#login-server", Input).value)
+        user = self.query_one("#login-user", Input).value.strip()
+        pw = self.query_one("#login-pass", Input).value.strip()
+        if not server:
+            self.app.bell()
+            return
+        if not user or not pw:
+            self.app.bell()
+            return
+        if any(char.isspace() for char in user):
+            self.app.bell()
+            return
+        self.dismiss((server, user, pw))
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "login-btn":
+            self.submit_credentials()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "login-server":
+            self.query_one("#login-user", Input).focus()
+        elif event.input.id == "login-user":
+            self.query_one("#login-pass", Input).focus()
+        elif event.input.id == "login-pass":
+            self.submit_credentials()
+
+            
 class ChattyApp(App):
     CSS = """
     Screen {
@@ -194,11 +288,15 @@ class ChattyApp(App):
         }
         """
 
-    def __init__(self, username: str, secret: str, uri: str = "ws://localhost:8765"):
+    def __init__(self, username: str = "", secret: str = "", uri: str = "ws://localhost:8765"):
         super().__init__()
-        self.username = username
-        self.password = secret
-        self.auth_hash = hashlib.sha256(f"auth:{username.lower()}:{secret}".encode()).hexdigest()
+        self.username = username or None
+        self.password = secret or None
+        self.auth_hash = (
+            hashlib.sha256(f"auth:{username.lower()}:{secret}".encode()).hexdigest()
+            if username and secret
+            else None
+        )
         self.peer_keys = {}
         self.private_key = None
         self.uri = uri
@@ -217,14 +315,27 @@ class ChattyApp(App):
             yield chat_log
 
         msg_input = Input(placeholder="Say something or type /join <room>...", id="message-input")
-        msg_input.border_title = f"✍️ {self.username}"
+        msg_input.border_title = f"✍️ Chat"
         yield msg_input
         yield Footer()
 
     def on_mount(self) -> None:
-        self.title = "CHATTY :3"
-        self.sub_title = f"Logged in as @{self.username}"
-        self.run_worker(self.connect_to_server(), exclusive = True)
+        self.title = "Chatty :3"
+        if self.username and self.password:
+            self.sub_title = f"@{self.username} * {self.uri}"
+            self.query_one("#message-input", Input).border_title = f"✍️ {self.username}"
+            self.query_one("#message-input", Input).focus()
+            self.run_worker(self.connect_to_server(), exclusive=True)
+        else:
+            self.push_screen(LoginScreen(), self.on_login_complete)
+
+    def on_login_complete(self, credentials: tuple[str, str, str]) -> None:
+        self.uri, self.username, self.password = credentials
+        self.auth_hash = hashlib.sha256(f"auth:{self.username.lower()}:{self.password}".encode()).hexdigest()
+        self.sub_title = f"@{self.username} * {self.uri}"
+        self.query_one("#message-input", Input).border_title = f"✍️ {self.username}"
+        self.query_one("#message-input", Input).focus()
+        self.run_worker(self.connect_to_server(), exclusive=True)
 
     def apply_theme(self, theme_name: str) -> None:
         log = self.query_one("#chat-log", RichLog)
@@ -502,6 +613,4 @@ class ChattyApp(App):
 
 
 if __name__ == "__main__":
-    name = sys.argv[1] if len(sys.argv) > 1 else input("Enter your Chatty username: ")
-    pw = sys.argv[2] if len(sys.argv) > 2 else getpass.getpass("Password for the username(or setup if this is your first time): ")
-    ChattyApp(username=name, secret=pw).run()
+    ChattyApp().run()

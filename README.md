@@ -66,7 +66,7 @@ If omitted, the client asks for your username and account password. Room message
 - [x] Persistent chat history
 - [-] User authencation & password stuff (posible intergration with SupaDupaSecureVault)
 - [x] End-to-end room encryption
-- [ ] Make joining servers very easier
+- [x] Make joining servers very easier
 - [x] Change yo password (`/password-change-skibidi67 coolpassword1234`)
 - [ ] Cache user login or smthing
 
@@ -78,12 +78,52 @@ If omitted, the client asks for your username and account password. Room message
 - Don't do illegal shart on here, I am NOT responsible for anything illegal you do or anything related to it.
 - **AI WAS USED FOR DEBUGGING AND THE .yml GITHUB ACTIONS FILES**
 
+## How to join servers
+- To make a server, run the `server.py` (duh).
+**Cloudflare Method**
+**Windows**
+`winget install --id Cloudflare.cloudflared`
+Start the Chatty server
+`python3 server.py`
+Start the Cloudflare Tunnel
+`cloudflared tunnel --url http://localhost:8765`
+Wait 3-5 seconds, Cloudflare will print a random public url that looks like this
+`https://skibididopdopdop.trycloudflare.com`
+`https://randomstuff.tryclouflare.com`
+
+
+**macOS (Homebrew)**
+`brew install cloudflared`
+Start the Chatty server
+`python3 server.py`
+Start the Cloudflare Tunnel
+`cloudflared tunnel --url http://localhost:8765`
+Wait 3-5 seconds, Cloudflare will print a random public url that looks like this
+`https://skibididopdopdop.trycloudflare.com`
+`https://randomstuff.tryclouflare.com`
+
+
+**Linux (Debian based / Ubuntu)**
+`curl -L --output cloudflared.deb https://github.com/cloudflare/cloudflared`
+`sudo dpkg -i cloudflared.deb`
+Start the Chatty server
+`python3 server.py`
+Start the Cloudflare Tunnel
+`cloudflared tunnel --url http://localhost:8765`
+Wait 3-5 seconds, Cloudflare will print a random public url that looks like this
+`https://skibididopdopdop.trycloudflare.com`
+`https://randomstuff.tryclouflare.com`
+
+
+Now your friends don't need to do a bunch of stuff to join you! **Keep in mind that the server adress resests every session, eg. you restart `server.py`.
+
 ## List of commands
 
 - `/theme cooltheme67` change your theme based on ze list
 - `/dm @user mesagemessagemessage` send a private message to whoever you want 
 - `/password-change-skibidi67 coolpassword1234` change yo password
 - `/join` join rooms / create rooms if no exist
+- `/invite` generates a very long invite code so other pple can join!
 
 ## Cool pics
 
