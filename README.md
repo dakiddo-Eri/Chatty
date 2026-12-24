@@ -125,6 +125,9 @@ Now your friends don't need to do a bunch of stuff to join you! **Keep in mind t
 - `/join` join rooms / create rooms if no exist
 - `/invite` generates a very long invite code so other pple can join!
 
+# Run tags
+- `python3 server.py --public` run your server with cloudflared public URL
+
 ## Cool pics
 
 ![alt text](<Screenshot 2026-12-13 203550.png>)

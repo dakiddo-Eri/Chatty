@@ -4,6 +4,10 @@ import re
 from datetime import datetime
 import websockets
 import sqlite3
+import base64
+import shutil
+import subprocess
+import sys
 
 
 DB = sqlite3.connect("chatty.db")
@@ -274,10 +278,55 @@ async def handler(websocket):
             })
             await send_user_list(info["room"])
 
+
+async def start_cloudflared_tunnel(port: int = 8765):
+    if not shutil.which("cloudflared"):
+        print("[!] 'cloudflared' is not installed or in your PATH. ")
+        print("    Install it first: winget install Cloudflare.cloudflared (Windows) or brew install cloudflared (Mac)") #point comeback later
+        return None
+
+    print("[*] Launching Cloudflare Quick Tunnel")
+    proc = await asyncio.create_subprocess_exec(
+        "cloudflared", "tunnel", "--url", f"http://localhost:{port}",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT
+    )
+
+    async def watch_output():
+        url_pattern = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
+        while True:
+            line = await proc.stdout.readline()
+            if not line:
+                break
+            decoded = line.decode(errors="ignore")
+            match = url_pattern.search(decoded)
+            if match:
+                wss_url = match.group(0).replace("https://", "wss://")
+                invite_code = "chatty://" + base64.b64encode(wss_url.encode()).decode()
+                print("\n" + "=" * 56)
+                print("Chatty Server is now live on the internet! :3")
+                print(f"Direct URL : {wss_url}")
+                print(f"Invite Code : {invite_code}")
+                print("=" * 56 + "\n")
+                break
+
+    asyncio.create_task(watch_output())
+    return proc
+
+
 async def main():
-    async with websockets.serve(handler, "0.0.0.0", 8765):
-        print("Chat server running on ws://0.0.0.0:8765")
-        await asyncio.Future()
+    tunnel_proc = None
+    try:
+        async with websockets.serve(handler, "0.0.0.0", 8765):
+            print("Chat server running on ws://0.0.0.0:8765")
+            if "--public" in sys.argv:
+                tunnel_proc = await start_cloudflared_tunnel(8765)
+            await asyncio.Future()
+    finally:
+        if tunnel_proc and tunnel_proc.returncode is None:
+            tunnel_proc.terminate()
+            await tunnel_proc.wait()
+            print("\n[*] Cloudflare tunnel closed.")
 
 if __name__ == "__main__":
     asyncio.run(main())
