@@ -14,7 +14,9 @@
   
 * **Smart Highlights:** Every user gets a unique, consistent color, and `@mentions` pop with high-contrast badges.
   
-* **Cloudflared:** Cloudflared is automatically supported in the command, so no need to runnsome other random commands to get anoublic URL!
+* **Cloudflared:** Cloudflared is automatically supported in the command, so no need to run some other random commands to get a public URL!
+
+  
 ## Installation
 
 1. **Clone or open the project directory:**
@@ -84,6 +86,7 @@ If omitted, the client asks for your username and account password. Room message
 - A lock will appear on all your message indicating that it has been encrypted before it was sent to the server.
 - Your name can also NOT have any spaces
 - Don't do illegal shart on here, I am NOT responsible for anything illegal you do or anything related to it.
+- This platform isn’t ready for Enterprise use yet, use it at your own risk if you’re using it for Enterprise purposes.
 - **AI WAS USED FOR DEBUGGING AND THE .yml GITHUB ACTIONS FILES**
 
 ## How to join servers
