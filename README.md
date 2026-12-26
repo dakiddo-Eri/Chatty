@@ -5,10 +5,15 @@
 ## Features
 
 * **Real-Time Messaging:** Low-latency communication powered by Python `asyncio` and WebSockets.
+  
 * **Vibrant TUI:** Full-screen terminal interface with neon borders, active room headers, and live clocks.
+  
 * **Multi-Room Support:** Switch between your friend's channel and very sussy channels using `/join`.
+  
 * **Live Presence:** See everyone currently online in your room in real time.
+  
 * **Smart Highlights:** Every user gets a unique, consistent color, and `@mentions` pop with high-contrast badges.
+  
 * **Cloudflared:** Cloudflared is automatically supported in the command, so no need to runnsome other random commands to get anoublic URL!
 ## Installation
 
@@ -71,6 +76,7 @@ If omitted, the client asks for your username and account password. Room message
 - [ ] Cache user login or smthing
 - [x] Cloudflared support
 - [ ] Improved UI
+- [ ] Notifications
 
 ## Notes
 
