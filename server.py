@@ -6,7 +6,6 @@ import websockets
 import sqlite3
 import base64
 import shutil
-import subprocess
 import sys
 
 
@@ -69,6 +68,18 @@ async def send_user_list(room: str):
         info["username"] for info in CLIENTS.values() if info["room"] == room
     )
     await broadcast(room, {"type": "users", "users": users, "room": room})
+
+async def send_room_list():
+    room_counts = {"general": 0}
+    for info in CLIENTS.values():
+        if info.get("authenticated"):
+            r = info["room"]
+            room_counts[r] = room_counts.get(r, 0) + 1
+
+    payload = json.dumps({"type": "rooms", "rooms": room_counts})
+    targets = [ws for ws, info in CLIENTS.items() if info.get("authenticated")]
+    if targets:
+        await asyncio.gather(*(ws.send(payload) for ws in targets), return_exceptions=True)
 
 async def send_dm(sender_ws, sender_name: str, target_name: str, text: str):
     target_ws = None
@@ -151,6 +162,7 @@ async def handler(websocket):
                         (username, auth_hash, pub_key, enc_priv)
                     )
                     DB.commit()
+                    canonical_username = username
                 else: 
                     stored_hash, pub_key, enc_priv = row
                     if auth_hash != stored_hash:
@@ -160,8 +172,12 @@ async def handler(websocket):
                         }))
                         await websocket.close()
                         return
+                    canonical_username = DB.execute(
+                        "SELECT username FROM users WHERE LOWER(username) = LOWER(?)",
+                        (username,)
+                    ).fetchone()[0]
 
-                CLIENTS[websocket]["username"] = username
+                CLIENTS[websocket]["username"] = canonical_username
                 CLIENTS[websocket]["authenticated"] = True
 
                 all_keys = dict(DB.execute("SELECT username, public_key FROM users").fetchall())
@@ -174,11 +190,12 @@ async def handler(websocket):
                 await send_history(websocket, room)
                 await broadcast(room, {
                     "type": "system",
-                    "text": f"{username} joined #{room}",
+                    "text": f"{canonical_username} joined #{room}",
                     "time": now()
                 })
                 await send_user_list(room)
-                await broadcast(room, {"type": "new_peer", "user": username, "key": pub_key})
+                await broadcast(room, {"type": "new_peer", "user": canonical_username, "key": pub_key})
+                await send_room_list()
 
             elif msg_type == "chat":
                 if not CLIENTS[websocket]["authenticated"]:
@@ -212,6 +229,7 @@ async def handler(websocket):
                         await send_user_list(room)
                         await broadcast(new_room, {"type": "system", "text": f"{user} joined #{new_room}", "time": now()})
                         await send_user_list(new_room)
+                        await send_room_list()
                         await broadcast(new_room, {"type": "request_keys"})
 
                 elif text.startswith("/dm"):
@@ -270,13 +288,14 @@ async def handler(websocket):
         pass
     finally:
         info = CLIENTS.pop(websocket, None)
-        if info:
+        if info and info.get("authenticated"):
             await broadcast(info["room"], {
                 "type": "system",
                 "text": f"{info['username']} disconnected",
                 "time": now()
             })
             await send_user_list(info["room"])
+            await send_room_list()
 
 
 async def start_cloudflared_tunnel(port: int = 8765):

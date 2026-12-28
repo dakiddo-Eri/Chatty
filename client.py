@@ -190,7 +190,7 @@ class LoginScreen(ModalScreen):
         raw = raw.strip()
         if raw.startswith("chatty://"):
             try:
-                raw = base64.b64decode(raw[9:].encode()).decode()
+                raw = base64.b64decode(raw[9:].encode(), validate=True).decode("utf-8")
             except Exception:
                 return ""
 
@@ -292,6 +292,9 @@ class ChattyApp(App):
         super().__init__()
         self.username = username or None
         self.password = secret or None
+        self.current_room = "general"
+        self.online_users = []
+        self.active_rooms = {"general": 1}
         self.auth_hash = (
             hashlib.sha256(f"auth:{username.lower()}:{secret}".encode()).hexdigest()
             if username and secret
@@ -363,6 +366,32 @@ class ChattyApp(App):
         inp.styles.border_title_color = t["input"]
 
         log.write(f"[bold #50fa7b]* Theme switched to `{theme_name}`[/]")
+
+    def update_sidebar(self) -> None:
+        sidebar = self.query_one("#sidebar", Static)
+        chat_log = self.query_one("#chat-log", RichLog)
+        chat_log.border_title = f"💬 #{self.current_room[:30].upper()}"
+        #format active rooms list
+        room_lines = []
+        for r_name, count in sorted(self.active_rooms.items()):
+            if r_name == self.current_room:
+                room_lines.append(f"[bold #50fa7b] #{escape(r_name)} ({count})[/]")
+            else:
+                room_lines.append(f"[#8be9fd] #{escape(r_name)} ({count})[/]")
+        #format users in current room
+        colored_users = []
+        for u in self.online_users:
+            u_color = get_user_color(u)
+            you_tag = " [dim #f1fa8c](you)[/]" if u == self.username else ""
+            colored_users.append(f"[bold {u_color}]• {escape(u)}[/]{you_tag}")
+
+        sidebar.update(
+            f"[bold #bd93f9]Active Rooms:[/]\n"
+            + "\n".join(room_lines)
+            + f"\n[#6272a4]{'-' * 20}[/]\n"
+            + f"[bold #ff79c6]IN #{escape(self.current_room.upper())} ({len(colored_users)}):[/]\n"
+            + "\n".join(colored_users)
+        )
 
     def show_help(self) -> None:
         self.query_one("#chat-log", RichLog).write(
@@ -473,33 +502,22 @@ class ChattyApp(App):
                         )
 
                     elif msg_type == "users":
-                        sidebar = self.query_one("#sidebar", Static)
-                        chat_log = self.query_one("#chat-log", RichLog)
-                        room = str(data.get("room", "general"))
                         users = data.get("users")
-                        if not isinstance(users, list):
-                            continue
-                        chat_log.border_title = f"💬 #{room[:30].upper()}"
+                        if isinstance(users, list):
+                            self.current_room = str(data.get("room", "general"))
+                            self.online_users = [u for u in users if isinstance(u, str)]
+                            self.update_sidebar()
 
-                        colored_users = []
-                        for u in users:
-                            if not isinstance(u, str):
-                                continue
-                            u_color = get_user_color(u)
-                            you_tag = " [dim #f1fa8c](you)[/]" if u == self.username else ""
-                            colored_users.append(f"[bold {u_color}]• {escape(str(u))}[/]{you_tag}")
-                        user_list = "\n".join(colored_users)
-                        sidebar.update(
-                            f"[bold #50fa7b]#{escape(room[:30])}[/]\n"
-                            f"[#6272a4]{'-' * 18}[/]\n"
-                            f"[bold #ff79c6]ONLINE ({len(colored_users)}):[/]\n"
-                            f"{user_list}"
-                        )
+                    elif msg_type == "rooms":
+                        rooms = data.get("rooms")
+                        if isinstance(rooms, dict):
+                            self.active_rooms = rooms
+                            self.update_sidebar()
 
         except websockets.exceptions.ConnectionClosed as e:
             log.write(f"[bold #ff5555]x Disconnected from Chatty server: {e}[/]")
         except Exception as e:
-            log.write(f"[bold #ff5555]x Disconnected from Chatty server: {e}[/]")
+            log.write(f"[bold #ff5555]x Disconnected from Chatty server: {escape(str(e))}[/]")
         finally:
             self.ws = None
 
@@ -609,6 +627,10 @@ class ChattyApp(App):
             self.ws = None
             self.query_one("#chat-log", RichLog).write(
                 f"[bold #ff5555]x Could not send message: {e}[/]"
+            )
+        except Exception as e:
+            self.query_one("#chat-log", RichLog).write(
+                f"[bold #ff5555]x Could not send message: {escape(str(e))}[/]"
             )
 
 
