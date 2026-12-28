@@ -5,11 +5,18 @@
 ## Features
 
 * **Real-Time Messaging:** Low-latency communication powered by Python `asyncio` and WebSockets.
+  
 * **Vibrant TUI:** Full-screen terminal interface with neon borders, active room headers, and live clocks.
+  
 * **Multi-Room Support:** Switch between your friend's channel and very sussy channels using `/join`.
+  
 * **Live Presence:** See everyone currently online in your room in real time.
+  
 * **Smart Highlights:** Every user gets a unique, consistent color, and `@mentions` pop with high-contrast badges.
+  
+* **Cloudflared:** Cloudflared is automatically supported in the command, so no need to run some other random commands to get a public URL!
 
+  
 ## Installation
 
 1. **Clone or open the project directory:**
@@ -37,7 +44,7 @@
 
 ## Usage
 
-You will need at least **two terminal windows**, one for the server, and one for the client. (or use your friends international server)
+You will need at least **two terminal windows**, one for the server, and one for the client. (or use your friend's international server)
 
 ## 1. Start the Chatty Server
 ```bash
@@ -69,6 +76,9 @@ If omitted, the client asks for your username and account password. Room message
 - [x] Make joining servers very easier
 - [x] Change yo password (`/password-change-skibidi67 coolpassword1234`)
 - [ ] Cache user login or smthing
+- [x] Cloudflared support
+- [ ] Improved UI
+- [ ] Notifications
 
 ## Notes
 
@@ -76,6 +86,7 @@ If omitted, the client asks for your username and account password. Room message
 - A lock will appear on all your message indicating that it has been encrypted before it was sent to the server.
 - Your name can also NOT have any spaces
 - Don't do illegal shart on here, I am NOT responsible for anything illegal you do or anything related to it.
+- This platform isn’t ready for Enterprise use yet, use it at your own risk if you’re using it for Enterprise purposes.
 - **AI WAS USED FOR DEBUGGING AND THE .yml GITHUB ACTIONS FILES**
 
 ## How to join servers
@@ -84,49 +95,40 @@ If omitted, the client asks for your username and account password. Room message
 **Windows**
 `winget install --id Cloudflare.cloudflared`
 Start the Chatty server
-`python3 server.py`
-Start the Cloudflare Tunnel
-`cloudflared tunnel --url http://localhost:8765`
-Wait 3-5 seconds, Cloudflare will print a random public url that looks like this
-`https://skibididopdopdop.trycloudflare.com`
-`https://randomstuff.tryclouflare.com`
+`python3 server.py --public`
+The public tag handles everything else for you!
 
 
 **macOS (Homebrew)**
 `brew install cloudflared`
 Start the Chatty server
-`python3 server.py`
-Start the Cloudflare Tunnel
-`cloudflared tunnel --url http://localhost:8765`
-Wait 3-5 seconds, Cloudflare will print a random public url that looks like this
-`https://skibididopdopdop.trycloudflare.com`
-`https://randomstuff.tryclouflare.com`
+`python3 server.py --public`
+The public tag handles everything else for you!
 
 
 **Linux (Debian based / Ubuntu)**
 `curl -L --output cloudflared.deb https://github.com/cloudflare/cloudflared`
 `sudo dpkg -i cloudflared.deb`
 Start the Chatty server
-`python3 server.py`
-Start the Cloudflare Tunnel
-`cloudflared tunnel --url http://localhost:8765`
-Wait 3-5 seconds, Cloudflare will print a random public url that looks like this
-`https://skibididopdopdop.trycloudflare.com`
-`https://randomstuff.tryclouflare.com`
+`python3 server.py --public`
+The publix tag handles everything else for you!
 
 
-Now your friends don't need to do a bunch of stuff to join you! **Keep in mind that the server adress resests every session, eg. you restart `server.py`.
+Now your friends don't need to do a bunch of stuff to join you! **Keep in mind that the server address resests every session, eg. you restart `server.py`.
 
 ## List of commands
 
-- `/theme cooltheme67` change your theme based on ze list
+- `/theme cooltheme67` change your theme based on ze list (run the command to see the list of themes)
 - `/dm @user mesagemessagemessage` send a private message to whoever you want 
 - `/password-change-skibidi67 coolpassword1234` change yo password
 - `/join` join rooms / create rooms if no exist
 - `/invite` generates a very long invite code so other pple can join!
 
 # Run tags
-- `python3 server.py --public` run your server with cloudflared public URL
+- `python3 server.py --public` run your server with cloudflared public URL (you users can put in the URL in the server join firld when logging in)
+
+## Contributing
+It would be very helpful for me if you could contribute in anyway you can, like opening pull reauest, making issues, or even improving documentation!
 
 ## Cool pics
 
